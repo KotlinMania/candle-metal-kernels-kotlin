@@ -6,6 +6,9 @@ import io.github.kotlinmania.candlemetalkernels.metal.CommandsGuard
 import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
 import io.github.kotlinmania.candlemetalkernels.metal.ComputePipeline
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
+import io.github.kotlinmania.candlemetalkernels.metal.platformGetEnv
+import io.github.kotlinmania.rustlang.core.cmp.max
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 class WrappedEncoder(
     val inner: ComputeCommandEncoder,
@@ -23,9 +26,9 @@ class WrappedEncoder(
 fun linearSplit(pipeline: ComputePipeline, length: Long): Pair<MTLSize, MTLSize> {
     val size = length
     val width = minOf(pipeline.maxTotalThreadsPerThreadgroup(), size)
-    val count = if (width > 0L) (size + width - 1L) / width else 1L
+    val count = if (width > 0L) size.divCeil(width) else 1L
     val threadGroupCount = MTLSize(count, 1L, 1L)
-    val threadGroupSize = MTLSize(width, 1L, 1L)
+    val threadGroupSize = MTLSize(maxOf(width, 1L), 1L, 1L)
     return Pair(threadGroupCount, threadGroupSize)
 }
 
@@ -55,7 +58,7 @@ fun getBlockDims(dim0: Long, dim1: Long, dim2: Long): MTLSize {
     return MTLSize(1L shl pows0, 1L shl pows1, 1L shl pows2)
 }
 
-fun getTileSize(dtypeSize: Long): Long = maxOf(1L, 8L / dtypeSize)
+fun getTileSize(dtypeSize: Long): Long = 1L.max(8L / dtypeSize)
 
 interface EncoderParam {
     fun setParam(encoder: ComputeCommandEncoder, position: Long)
@@ -63,10 +66,21 @@ interface EncoderParam {
 
 fun setParam(encoder: ComputeCommandEncoder, position: Long, data: Any?) {
     when (data) {
+        null, is Unit -> {}
         is Input -> data.setParam(encoder, position)
         is Output -> data.setParam(encoder, position)
         is BufferOffset -> encoder.setInputBuffer(position, data.buffer, data.offsetInBytes)
         is Buffer -> encoder.setInputBuffer(position, data, 0L)
+        is Pair<*, *> -> {
+            val first = data.first
+            val second = data.second
+            if (first is Buffer && second is Number) {
+                encoder.setInputBuffer(position, first, second.toLong())
+            } else {
+                encoder.setBytes(position, data)
+            }
+        }
+
         is EncoderParam -> data.setParam(encoder, position)
         else -> encoder.setBytes(position, data)
     }
@@ -141,4 +155,11 @@ class RwLockGuard<out T>(
     }
 }
 
-internal fun getEnvBool(key: String, defaultValue: Boolean): Boolean = defaultValue
+private fun isTruthy(s: String): Boolean =
+    when (s) {
+        "true", "t", "yes", "y", "1" -> true
+        else -> false
+    }
+
+internal fun getEnvBool(key: String, defaultValue: Boolean): Boolean =
+    platformGetEnv(key)?.let(::isTruthy) ?: defaultValue

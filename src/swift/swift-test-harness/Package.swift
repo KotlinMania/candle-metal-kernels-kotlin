@@ -25,6 +25,8 @@ let package = Package(
                 .product(name: "CandleMetalKernelsLibrary", package: "CandleMetalKernels"),
             ],
             linkerSettings: [
+                .linkedFramework("Metal"),
+                .linkedFramework("Foundation"),
                 .unsafeFlags(
                     [
                         "-L", "../../../build/swift-test/Debug",

@@ -3,25 +3,42 @@ package io.github.kotlinmania.candlemetalkernels.metal
 
 import io.github.kotlinmania.candlemetalkernels.EncoderProvider
 import io.github.kotlinmania.candlemetalkernels.MetalKernelError
+import io.github.kotlinmania.rustlang.core.num.saturatingSub
+import kotlin.concurrent.atomics.AtomicLong
 
 const val DEFAULT_CANDLE_METAL_COMPUTE_PER_BUFFER: Long = 50L
 
-class CommandQueue(
-    val rawVal: Any? = null,
+class CommandQueue internal constructor(
+    internal val native: NativeCommandQueueHandle,
     var labelVal: String? = null,
 ) {
     fun setLabel(label: String?) {
         this.labelVal = label
+        native.setLabel(label)
     }
 
-    fun addResidencySet(raw: Any?) {}
+    fun addResidencySet(raw: Any?) {
+        when (raw) {
+            is NativeResidencySetHandle -> native.addResidencySet(raw)
+            is ResidencySet -> native.addResidencySet(raw.native)
+        }
+    }
 
     companion object {
-        fun new(raw: Any? = null): CommandQueue = CommandQueue(raw)
+        fun new(raw: Any? = null): CommandQueue =
+            when (raw) {
+                is CommandQueue -> raw
+                is NativeCommandQueueHandle -> CommandQueue(raw)
+                else -> {
+                    val dev = Device.systemDefault() ?: Device.new()
+                    dev.newCommandQueue()
+                }
+            }
     }
 }
 
-fun createCommandBuffer(commandQueue: CommandQueue): CommandBuffer = CommandBuffer.new()
+fun createCommandBuffer(commandQueue: CommandQueue): CommandBuffer =
+    CommandBuffer.new(commandQueue.native.createCommandBuffer())
 
 class CommandsGuard(
     val currentEncoder: ComputeCommandEncoder,
@@ -88,72 +105,128 @@ internal class EntryState(
 class Commands(
     val commandQueue: CommandQueue,
     val device: Device,
-    val computePerBuffer: Long = DEFAULT_CANDLE_METAL_COMPUTE_PER_BUFFER,
+    val computePerBuffer: Long = resolveComputePerBuffer(),
 ) {
+    private val stateLock: NativeMutexHandle = NativeMutexHandle()
     private val state: EntryState = EntryState.new(createCommandBuffer(commandQueue))
-    private var computeCount: Long = 0L
+    private val computeCount: AtomicLong = AtomicLong(0L)
+    private val prevCeOutputsLock: NativeMutexHandle = NativeMutexHandle()
     private val prevCeOutputs: PrevCeOutputs = mutableMapOf()
 
-    fun commandEncoder(): CommandsGuard {
-        val count = computeCount
-        computeCount = count + 1L
-        if (computeCount >= computePerBuffer) {
-            commitSwapLocked(state, 1L)
+    fun commandEncoder(): CommandsGuard =
+        stateLock.withLock {
+            val count = computeCount.fetchAndAdd(1L)
+            if (count >= computePerBuffer) {
+                commitSwapLocked(state, 1L)
+            }
+            var enc = state.currentEncoder
+            if (enc == null) {
+                val fence = Fence.new(device)
+                val newEnc = state.current.computeCommandEncoder(fence)
+                val priorFences =
+                    prevCeOutputsLock.withLock {
+                        val seen = HashSet<Long>()
+                        val list = ArrayList<Fence>()
+                        for (f in prevCeOutputs.values) {
+                            if (seen.add(f.native.id)) {
+                                list.add(f)
+                            }
+                        }
+                        list
+                    }
+                for (f in priorFences) {
+                    newEnc.waitForFence(f)
+                }
+                state.currentEncoder = newEnc
+                enc = newEnc
+            }
+            CommandsGuard(enc)
         }
-        var enc = state.currentEncoder
-        if (enc == null) {
-            val fence = Fence.new(device)
-            enc = state.current.computeCommandEncoder(fence)
-            state.currentEncoder = enc
-        }
-        return CommandsGuard(enc)
-    }
 
-    fun blitCommandEncoder(): BlitCommandsGuard {
-        val count = computeCount
-        computeCount = count + 1L
-        if (computeCount >= computePerBuffer) {
-            commitSwapLocked(state, 1L)
+    fun blitCommandEncoder(): BlitCommandsGuard =
+        stateLock.withLock {
+            val count = computeCount.fetchAndAdd(1L)
+            if (count >= computePerBuffer) {
+                commitSwapLocked(state, 1L)
+            }
+            val enc = state.currentEncoder
+            if (enc != null) {
+                endEncoding(enc)
+                state.currentEncoder = null
+            }
+            val fence = Fence.new(device)
+            val blit = state.current.blitCommandEncoder(fence, prevCeOutputs, prevCeOutputsLock)
+            val priorFences =
+                prevCeOutputsLock.withLock {
+                    val seen = HashSet<Long>()
+                    val list = ArrayList<Fence>()
+                    for (f in prevCeOutputs.values) {
+                        if (seen.add(f.native.id)) {
+                            list.add(f)
+                        }
+                    }
+                    list
+                }
+            for (f in priorFences) {
+                blit.waitForFence(f)
+            }
+            BlitCommandsGuard(blit)
         }
-        val enc = state.currentEncoder
-        if (enc != null) {
-            endEncoding(enc)
-            state.currentEncoder = null
-        }
-        val fence = Fence.new(device)
-        val blit = state.current.blitCommandEncoder(fence, prevCeOutputs)
-        return BlitCommandsGuard(blit)
-    }
 
     fun waitUntilCompleted() {
         flushAndWait()
     }
 
     fun flushAndWait() {
-        if (computeCount > 0L) {
-            commitSwapLocked(state, 0L)
-        }
-        val toWait = state.inFlight.toList()
-        state.inFlight.clear()
+        val toWait =
+            stateLock.withLock {
+                if (computeCount.load() > 0L) {
+                    commitSwapLocked(state, 0L)
+                }
+                val snapshot = state.inFlight.toList()
+                state.inFlight.clear()
+                snapshot
+            }
         val last = toWait.lastOrNull()
         if (last != null) {
             ensureCompleted(last)
         }
-        prevCeOutputs.clear()
+        val earlierCount = toWait.size.saturatingSub(1)
+        for (i in 0 until earlierCount) {
+            val cb = toWait[i]
+            if (cb.status() == MTLCommandBufferStatus.Error) {
+                val msg = cb.error() ?: "unknown error"
+                MetalKernelError.CommandBufferError(msg).raise()
+            }
+            cb.syncBoundBuffersFromGpu()
+        }
+        prevCeOutputsLock.withLock {
+            prevCeOutputs.clear()
+        }
     }
 
     fun flushAndWaitCurrent() {
-        commitSwapLocked(state, 0L)
-        val cb = state.inFlight.lastOrNull()
+        val (cb, allToSync) =
+            stateLock.withLock {
+                commitSwapLocked(state, 0L)
+                Pair(state.inFlight.lastOrNull(), state.inFlight.toList())
+            }
         if (cb != null) {
             ensureCompleted(cb)
-            state.inFlight.removeAll { it.status() == MTLCommandBufferStatus.Completed }
+            for (earlier in allToSync) {
+                earlier.syncBoundBuffersFromGpu()
+            }
+            stateLock.withLock {
+                state.inFlight.removeAll { it.status() == MTLCommandBufferStatus.Completed }
+            }
         }
     }
 
     fun flush() {
-        if (computeCount > 0L) {
-            commitSwapLocked(state, 0L)
+        stateLock.withLock {
+            if (computeCount.load() > 0L) {
+                commitSwapLocked(state, 0L)
+            }
         }
     }
 
@@ -174,7 +247,7 @@ class Commands(
         val oldCb = state.current
         state.current = newCb
         state.inFlight.add(oldCb)
-        computeCount = resetTo
+        computeCount.store(resetTo)
     }
 
     private fun ensureCompleted(cb: CommandBuffer) {
@@ -188,23 +261,34 @@ class Commands(
                 cb.waitUntilCompleted()
             }
 
-            MTLCommandBufferStatus.Completed -> {}
+            MTLCommandBufferStatus.Completed -> {
+                cb.syncBoundBuffersFromGpu()
+            }
 
             MTLCommandBufferStatus.Error -> {
                 val msg = cb.error() ?: "unknown error"
                 MetalKernelError.CommandBufferError(msg).raise()
             }
         }
+        if (cb.status() == MTLCommandBufferStatus.Error) {
+            val msg = cb.error() ?: "unknown error"
+            MetalKernelError.CommandBufferError(msg).raise()
+        }
     }
 
     private fun endEncoding(encoder: ComputeCommandEncoder) {
-        val allOutputs = encoder.state.allOutputs.toSet()
-        val fence = encoder.fence ?: Fence.new(device)
-        for (output in allOutputs) {
-            prevCeOutputs[output] = fence
+        val allOutputs =
+            encoder.stateLock.withLock {
+                encoder.state.allOutputs.toSet()
+            }
+        val fence = encoder.fence
+        prevCeOutputsLock.withLock {
+            for (output in allOutputs) {
+                prevCeOutputs[output] = fence
+            }
         }
         encoder.updateFence(fence)
-        encoder.endEncoding()
+        encoder.endEncodingWithoutExtraFenceUpdate()
     }
 
     fun drop() {
@@ -217,10 +301,17 @@ class Commands(
             residencySet: ResidencySet? = null,
         ): Commands {
             if (residencySet != null) {
-                commandQueue.addResidencySet(residencySet.raw())
+                val rawSet = residencySet.raw()
+                if (rawSet != null) {
+                    commandQueue.addResidencySet(rawSet)
+                }
             }
-            val device = Device.systemDefault() ?: Device.new()
-            return Commands(commandQueue, device)
+            val device = Device(commandQueue.native.device)
+            return Commands(commandQueue, device, resolveComputePerBuffer())
         }
     }
 }
+
+private fun resolveComputePerBuffer(): Long =
+    platformGetEnv("CANDLE_METAL_COMPUTE_PER_BUFFER")?.toLongOrNull()
+        ?: DEFAULT_CANDLE_METAL_COMPUTE_PER_BUFFER

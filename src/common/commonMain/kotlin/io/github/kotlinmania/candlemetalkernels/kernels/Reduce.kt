@@ -12,18 +12,7 @@ import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.setParam
-
-private fun nextPowerOfTwo(n: Long): Long {
-    if (n <= 1L) return 1L
-    var v = n - 1L
-    v = v or (v ushr 1)
-    v = v or (v ushr 2)
-    v = v or (v ushr 4)
-    v = v or (v ushr 8)
-    v = v or (v ushr 16)
-    v = v or (v ushr 32)
-    return v + 1L
-}
+import io.github.kotlinmania.rustlang.core.num.nextPowerOfTwo
 
 fun callReduceContiguous(
     device: Device,
@@ -56,7 +45,7 @@ fun callReduceContiguous(
     val width =
         minOf(
             pipeline.maxTotalThreadsPerThreadgroup(),
-            nextPowerOfTwo(workPerThreadgroup / 2L),
+            maxOf(workPerThreadgroup / 2L, 1L).toULong().nextPowerOfTwo().toLong(),
         )
     encoder.dispatchThreadGroups(
         MTLSize(outLength, 1L, 1L),
@@ -98,7 +87,7 @@ fun callReduceStrided(
     val width =
         minOf(
             pipeline.maxTotalThreadsPerThreadgroup(),
-            nextPowerOfTwo(workPerThreadgroup / 2L),
+            maxOf(workPerThreadgroup / 2L, 1L).toULong().nextPowerOfTwo().toLong(),
         )
     encoder.dispatchThreadGroups(
         MTLSize(outLength, 1L, 1L),
@@ -133,7 +122,7 @@ fun callLastSoftmax(
     val width =
         minOf(
             pipeline.maxTotalThreadsPerThreadgroup(),
-            nextPowerOfTwo(workPerThreadgroup / 2L),
+            maxOf(workPerThreadgroup / 2L, 1L).toULong().nextPowerOfTwo().toLong(),
         )
     val threadGroupSize = MTLSize(width, 1L, 1L)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
@@ -171,7 +160,7 @@ fun callRmsNorm(
     val width =
         minOf(
             pipeline.maxTotalThreadsPerThreadgroup(),
-            nextPowerOfTwo(workPerThreadgroup / 2L),
+            maxOf(workPerThreadgroup / 2L, 1L).toULong().nextPowerOfTwo().toLong(),
         )
     val threadGroupSize = MTLSize(width, 1L, 1L)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
@@ -212,7 +201,7 @@ fun callLayerNorm(
     val width =
         minOf(
             pipeline.maxTotalThreadsPerThreadgroup(),
-            nextPowerOfTwo(workPerThreadgroup / 2L),
+            maxOf(workPerThreadgroup / 2L, 1L).toULong().nextPowerOfTwo().toLong(),
         )
     val threadGroupSize = MTLSize(width, 1L, 1L)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)

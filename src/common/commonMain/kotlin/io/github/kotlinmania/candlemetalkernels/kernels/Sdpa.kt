@@ -15,7 +15,10 @@ import io.github.kotlinmania.candlemetalkernels.metal.ConstantValues
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.metal.Value
+import io.github.kotlinmania.candlemetalkernels.metal.putI32Le
+import io.github.kotlinmania.candlemetalkernels.metal.putI64Le
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 enum class SdpaDType {
     BF16,
@@ -45,16 +48,49 @@ data class AttnParams(
     val oStrides: List<Long>,
 ) : EncoderParam {
     override fun setParam(encoder: ComputeCommandEncoder, position: Long) {
-        encoder.setBytes(position, this)
+        encoder.setBytes(position, toBytes())
     }
+
+    internal fun toBytes(): ByteArray =
+        ByteArray(160).also { out ->
+            putI32Le(out, 0, b)
+            putI32Le(out, 4, h)
+            putI32Le(out, 8, d)
+            putI32Le(out, 12, ql)
+            putI32Le(out, 16, kl)
+            putI32Le(out, 20, gqaFactor)
+            putI32Le(out, 24, scale.toRawBits())
+            putI32Le(out, 28, softcapping.toRawBits())
+            putI32Le(out, 32, nq)
+            putI32Le(out, 36, nk)
+            putI32Le(out, 40, nqAligned)
+            putI32Le(out, 44, nkAligned)
+            putI32Le(out, 48, qlRem)
+            putI32Le(out, 52, klRem)
+            putI32Le(out, 56, qlOff)
+            // Bytes 60..63 are 8-byte struct field alignment padding before int64_t Q_strides[3].
+            for (i in 0 until 3) {
+                putI64Le(out, 64 + i * 8, qStrides[i])
+                putI64Le(out, 88 + i * 8, kStrides[i])
+                putI64Le(out, 112 + i * 8, vStrides[i])
+                putI64Le(out, 136 + i * 8, oStrides[i])
+            }
+        }
 }
 
 data class AttnMaskParams(
     val mStrides: List<Long>,
 ) : EncoderParam {
     override fun setParam(encoder: ComputeCommandEncoder, position: Long) {
-        encoder.setBytes(position, this)
+        encoder.setBytes(position, toBytes())
     }
+
+    internal fun toBytes(): ByteArray =
+        ByteArray(24).also { out ->
+            for (i in 0 until 3) {
+                putI64Le(out, i * 8, mStrides[i])
+            }
+        }
 }
 
 fun callSdpaFull(
@@ -155,8 +191,8 @@ fun callSdpaFull(
     encoder.setComputePipelineState(pipeline)
     encoder.debugGroup("sdpa_full $name B=$b H=$h D=$d QL=$ql KL=$kl")
 
-    val nq = (ql + bq - 1L) / bq
-    val nk = (kl + bk - 1L) / bk
+    val nq = ql.divCeil(bq)
+    val nk = kl.divCeil(bk)
 
     val nqAligned = ql / bq
     val nkAligned = kl / bk

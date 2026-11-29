@@ -11,6 +11,7 @@ import io.github.kotlinmania.candlemetalkernels.linearSplit
 import io.github.kotlinmania.candlemetalkernels.metal.Buffer
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 fun callAffine(
     device: Device,
@@ -35,7 +36,7 @@ fun callAffine(
     setParam(encoder, 4L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (size + tileSize - 1L) / tileSize else size
+    val tiles = if (tileSize > 0L) size.divCeil(tileSize) else size
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }
@@ -92,7 +93,7 @@ fun callPowf(
     setParam(encoder, 3L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (size + tileSize - 1L) / tileSize else size
+    val tiles = if (tileSize > 0L) size.divCeil(tileSize) else size
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }
@@ -147,7 +148,7 @@ fun callElu(
     setParam(encoder, 3L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (size + tileSize - 1L) / tileSize else size
+    val tiles = if (tileSize > 0L) size.divCeil(tileSize) else size
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }

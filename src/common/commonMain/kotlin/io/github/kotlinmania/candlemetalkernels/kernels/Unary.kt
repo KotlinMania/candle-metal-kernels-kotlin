@@ -15,6 +15,7 @@ import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 object UnaryContiguous {
     val cos: OpKernelGroup = OpKernelGroup("cos")
@@ -98,7 +99,7 @@ fun callUnaryContiguous(
     setParam(encoder, 2L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (length + tileSize - 1L) / tileSize else length
+    val tiles = if (tileSize > 0L) length.divCeil(tileSize) else length
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }
@@ -151,7 +152,7 @@ fun callConstSetContiguous(
     setParam(encoder, 2L, Output.fromBufferOffset(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (length + tileSize - 1L) / tileSize else length
+    val tiles = if (tileSize > 0L) length.divCeil(tileSize) else length
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }

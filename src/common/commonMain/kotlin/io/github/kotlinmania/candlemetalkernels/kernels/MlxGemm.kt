@@ -11,12 +11,16 @@ import io.github.kotlinmania.candlemetalkernels.Output
 import io.github.kotlinmania.candlemetalkernels.Source
 import io.github.kotlinmania.candlemetalkernels.metal.Buffer
 import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
+import io.github.kotlinmania.candlemetalkernels.metal.ConstantValue
 import io.github.kotlinmania.candlemetalkernels.metal.ConstantValues
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.metal.MetalDeviceType
 import io.github.kotlinmania.candlemetalkernels.metal.Value
+import io.github.kotlinmania.candlemetalkernels.metal.putI32Le
+import io.github.kotlinmania.candlemetalkernels.metal.putI64Le
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 enum class GemmDType {
     BF16,
@@ -208,8 +212,26 @@ data class GemmParams(
     val batchNdim: Int,
 ) : EncoderParam {
     override fun setParam(encoder: ComputeCommandEncoder, position: Long) {
-        encoder.setBytes(position, this)
+        encoder.setBytes(position, toBytes())
     }
+
+    internal fun toBytes(): ByteArray =
+        ByteArray(72).also { out ->
+            putI32Le(out, 0, m)
+            putI32Le(out, 4, n)
+            putI32Le(out, 8, k)
+            putI32Le(out, 12, lda)
+            putI32Le(out, 16, ldb)
+            putI32Le(out, 20, ldd)
+            putI32Le(out, 24, tilesN)
+            putI32Le(out, 28, tilesM)
+            putI64Le(out, 32, batchStrideA)
+            putI64Le(out, 40, batchStrideB)
+            putI64Le(out, 48, batchStrideD)
+            putI32Le(out, 56, swizzleLog)
+            putI32Le(out, 60, gemmKIterationsAligned)
+            putI32Le(out, 64, batchNdim)
+        }
 }
 
 fun callMlxGemv(
@@ -350,7 +372,7 @@ fun callMlxGemv(
     setParam(encoder, 14L, 1)
 
     val nOutPerTgp = if (transposeMat) bn * sn * tn else bm * sm * tm
-    val nTgp = if (nOutPerTgp > 0L) (outVecSize + nOutPerTgp - 1L) / nOutPerTgp else outVecSize
+    val nTgp = if (nOutPerTgp > 0L) outVecSize.divCeil(nOutPerTgp) else outVecSize
     val gridSize = MTLSize(nTgp, 1L, b)
     val groupSize = MTLSize(32L, bn, bm)
     encoder.dispatchThreadGroups(gridSize, groupSize)
@@ -468,29 +490,22 @@ fun callMlxGemm(
     val constants =
         ConstantValues.new(
             listOf(
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(10L, Value.Bool(hasBatch)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(100L, Value.Bool(false)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(110L, Value.Bool(false)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(200L, Value.Bool(effM % bm == 0L)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(201L, Value.Bool(n % bn == 0L)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(202L, Value.Bool(k % bk == 0L)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(300L, Value.Bool(false)),
+                ConstantValue(10L, Value.Bool(hasBatch)),
+                ConstantValue(100L, Value.Bool(false)),
+                ConstantValue(110L, Value.Bool(false)),
+                ConstantValue(200L, Value.Bool(effM % bm == 0L)),
+                ConstantValue(201L, Value.Bool(n % bn == 0L)),
+                ConstantValue(202L, Value.Bool(k % bk == 0L)),
+                ConstantValue(300L, Value.Bool(false)),
             ),
         )
 
     val swizzleLog = 0
     val tileSwizzle = 1L shl swizzleLog
-    var tn = if (bn > 0L) (n + bn - 1L) / bn else n
-    var tm = if (bm > 0L) (effM + bm - 1L) / bm else effM
+    var tn = if (bn > 0L) n.divCeil(bn) else n
+    var tm = if (bm > 0L) effM.divCeil(bm) else effM
     tn *= tileSwizzle
-    tm = if (tileSwizzle > 0L) (tm + tileSwizzle - 1L) / tileSwizzle else tm
+    tm = if (tileSwizzle > 0L) tm.divCeil(tileSwizzle) else tm
 
     val (batchStrideA, batchStrideB) =
         if (batchCollapsed) {

@@ -1,6 +1,8 @@
 // port-lint: source metal/device.rs
 package io.github.kotlinmania.candlemetalkernels.metal
 
+import io.github.kotlinmania.candlemetalkernels.MetalKernelError
+
 enum class MetalDeviceType {
     Phone,
     BasePro,
@@ -30,36 +32,52 @@ class MTLCompileOptions(
     }
 }
 
-class Device(
-    val rawVal: Any? = null,
-    val registryIdVal: Long = 1L,
+class Device internal constructor(
+    internal val native: NativeDeviceHandle,
 ) {
+    constructor(
+        rawVal: Any? = null,
+        registryIdVal: Long = 0L,
+    ) : this(resolveDeviceHandle(rawVal, registryIdVal))
+
     fun asRef(): Device = this
 
-    fun registryId(): Long = registryIdVal
+    fun registryId(): Long = native.registryId()
 
-    fun newBuffer(length: Long, options: MTLResourceOptions): Buffer =
-        Buffer.new(length)
+    fun newBuffer(length: Long, options: MTLResourceOptions): Buffer {
+        val handle = native.newBuffer(length, options.value)
+        val shadow = ByteArray(maxOf(length, 0L).toInt())
+        return Buffer(handle, length, shadow)
+    }
 
     fun newBufferWithData(pointer: Any?, length: Long, options: MTLResourceOptions): Buffer {
-        val data = if (pointer is ByteArray) pointer.copyOf() else ByteArray(length.toInt())
-        return Buffer.new(length, data)
+        if (pointer == null) {
+            MetalKernelError.InvalidInput("Null pointer").raise()
+        }
+        val targetLen = maxOf(length, 0L).toInt()
+        val encoded = encodeHostDataToBytes(pointer)
+        val shadow = ByteArray(targetLen)
+        val copyLen = minOf(encoded.size, targetLen)
+        if (copyLen > 0) {
+            encoded.copyInto(shadow, 0, 0, copyLen)
+        }
+        val handle = native.newBufferWithBytes(shadow, length, options.value)
+        return Buffer(handle, length, shadow)
     }
 
     fun newLibraryWithSource(source: String, options: MTLCompileOptions? = null): Library =
-        Library(sourceVal = source)
+        Library(native.newLibraryWithSource(source, options), source)
 
     fun newComputePipelineStateWithFunction(function: Function): ComputePipeline =
-        ComputePipeline.new(function)
+        ComputePipeline(native.newComputePipelineStateWithFunction(function.native))
 
-    fun newCommandQueue(): CommandQueue =
-        CommandQueue.new()
+    fun newCommandQueue(): CommandQueue = CommandQueue(native.newCommandQueue())
 
-    fun recommendedMaxWorkingSetSize(): Long = 32L * 1024L * 1024L * 1024L
+    fun recommendedMaxWorkingSetSize(): Long = native.recommendedMaxWorkingSetSize()
 
-    fun currentAllocatedSize(): Long = 0L
+    fun currentAllocatedSize(): Long = native.currentAllocatedSize()
 
-    fun architectureName(): String = "applegpu_g14g"
+    fun architectureName(): String = native.architectureName()
 
     fun deviceType(): MetalDeviceType =
         when (architectureName().lastOrNull()) {
@@ -71,10 +89,28 @@ class Device(
         }
 
     companion object {
-        fun new(raw: Any? = null): Device = Device(raw)
+        fun new(raw: Any? = null): Device = Device(resolveDeviceHandle(raw, 0L))
 
-        fun all(): List<Device> = listOf(Device())
+        fun all(): List<Device> = NativeDeviceHandle.all().map(::Device)
 
-        fun systemDefault(): Device? = Device()
+        fun systemDefault(): Device? = NativeDeviceHandle.systemDefault()?.let(::Device)
     }
 }
+
+private fun resolveDeviceHandle(raw: Any?, registryIdHint: Long): NativeDeviceHandle =
+    when (raw) {
+        is NativeDeviceHandle -> raw
+        is Device -> raw.native
+        else -> {
+            val allDevices = NativeDeviceHandle.all()
+            val matched =
+                if (registryIdHint != 0L) {
+                    allDevices.firstOrNull { it.registryId() == registryIdHint }
+                } else {
+                    null
+                }
+            matched
+                ?: NativeDeviceHandle.systemDefault()
+                ?: MetalKernelError.FailedToCreateResource("MTLDevice").raise()
+        }
+    }

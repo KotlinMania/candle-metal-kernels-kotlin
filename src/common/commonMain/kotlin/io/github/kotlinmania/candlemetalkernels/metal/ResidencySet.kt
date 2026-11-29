@@ -1,26 +1,22 @@
 // port-lint: source metal/residency_set.rs
 package io.github.kotlinmania.candlemetalkernels.metal
 
-class ResidencySet(
-    val rawVal: Any? = null,
+class ResidencySet internal constructor(
+    internal val native: NativeResidencySetHandle,
 ) {
-    private val buffers: MutableSet<Buffer> = mutableSetOf()
-
-    fun raw(): Any? = rawVal
+    fun raw(): Any? = if (native.isAvailable) native else null
 
     fun insert(buf: Buffer) {
-        asAllocation(buf)
-        buffers.add(buf)
+        native.insert(asAllocation(buf))
     }
 
     fun remove(buf: Buffer) {
-        asAllocation(buf)
-        buffers.remove(buf)
+        native.remove(asAllocation(buf))
     }
 
     companion object {
-        fun new(device: Device): ResidencySet = ResidencySet(device)
+        fun new(device: Device): ResidencySet = ResidencySet(device.native.newResidencySet())
     }
 }
 
-private fun asAllocation(buf: Buffer): Any = buf
+private fun asAllocation(buf: Buffer): NativeBufferHandle = buf.native

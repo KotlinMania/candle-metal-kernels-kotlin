@@ -10,10 +10,12 @@ import io.github.kotlinmania.candlemetalkernels.getTileSize
 import io.github.kotlinmania.candlemetalkernels.linearSplit
 import io.github.kotlinmania.candlemetalkernels.metal.Buffer
 import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
+import io.github.kotlinmania.candlemetalkernels.metal.ConstantValue
 import io.github.kotlinmania.candlemetalkernels.metal.ConstantValues
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.Value
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 fun callWhereCond(
     device: Device,
@@ -36,12 +38,9 @@ fun callWhereCond(
     val constants =
         ConstantValues.new(
             listOf(
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(0L, Value.Bool(condIsContiguous)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(1L, Value.Bool(leftIsContiguous)),
-                io.github.kotlinmania.candlemetalkernels.metal
-                    .ConstantValue(2L, Value.Bool(rightIsContiguous)),
+                ConstantValue(0L, Value.Bool(condIsContiguous)),
+                ConstantValue(1L, Value.Bool(leftIsContiguous)),
+                ConstantValue(2L, Value.Bool(rightIsContiguous)),
             ),
         )
     val pipeline = kernels.loadPipelineWithConstants(device, Source.Ternary, name, constants)
@@ -65,7 +64,7 @@ fun callWhereCond(
     setParam(encoder, 9L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (size + tileSize - 1L) / tileSize else size
+    val tiles = if (tileSize > 0L) size.divCeil(tileSize) else size
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
 
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)

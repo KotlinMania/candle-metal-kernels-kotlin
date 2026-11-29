@@ -11,6 +11,7 @@ import io.github.kotlinmania.candlemetalkernels.linearSplit
 import io.github.kotlinmania.candlemetalkernels.metal.Buffer
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 object BinaryContiguous {
     val badd: OpKernelGroup = OpKernelGroup("badd")
@@ -65,7 +66,7 @@ fun callBinaryContiguous(
     setParam(encoder, 3L, Output.new(output))
 
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (length + tileSize - 1L) / tileSize else length
+    val tiles = if (tileSize > 0L) length.divCeil(tileSize) else length
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }
@@ -88,7 +89,7 @@ fun callBinaryStrided(
     val encoder = ep.encoder()
     val length = shape.fold(1L) { acc, d -> acc * d }
     val tileSize = getTileSize(dtypeSize)
-    val tiles = if (tileSize > 0L) (length + tileSize - 1L) / tileSize else length
+    val tiles = if (tileSize > 0L) length.divCeil(tileSize) else length
     val (threadGroupCount, threadGroupSize) = linearSplit(pipeline, tiles)
 
     encoder.setComputePipelineState(pipeline)

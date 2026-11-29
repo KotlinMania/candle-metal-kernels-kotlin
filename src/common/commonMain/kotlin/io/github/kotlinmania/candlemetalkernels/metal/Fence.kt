@@ -1,12 +1,12 @@
 // port-lint: source metal/fence.rs
 package io.github.kotlinmania.candlemetalkernels.metal
 
-class Fence(
-    val rawVal: Any? = null,
+class Fence internal constructor(
+    internal val native: NativeFenceHandle,
 ) {
-    fun raw(): Any? = rawVal
+    fun raw(): Any = native
 
     companion object {
-        fun new(device: Device): Fence = Fence(device)
+        fun new(device: Device): Fence = Fence(device.native.newFence())
     }
 }

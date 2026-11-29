@@ -13,6 +13,7 @@ import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 fun callArgSort(
     device: Device,
@@ -42,7 +43,7 @@ fun callArgSort(
     encoder.dispatchThreadGroups(threadGroupCount, threadGroupSize)
 }
 
-private fun mlxDTypeStr(dtype: DType): String =
+private fun mlxDtypeStr(dtype: DType): String =
     when (dtype) {
         DType.U8 -> "uint8"
         DType.U32 -> "uint32"
@@ -65,7 +66,7 @@ private fun multiBlockSort(
     src: BufferOffset,
     dst: Buffer,
 ) {
-    val dtypeStr = mlxDTypeStr(dtype)
+    val dtypeStr = mlxDtypeStr(dtype)
     val elCount = nrows * ncols
     val bytesLen = elCount * dtype.sizeInBytes()
     val devVals0 = device.newBuffer(bytesLen, RESOURCE_OPTIONS)
@@ -88,8 +89,8 @@ private fun multiBlockSort(
         encoder.setComputePipelineState(pipeline)
         encoder.debugGroup("mlx_arg_sort multi_block block_sort $dtypeStr nrows=$nrows ncols=$ncols blocks=$nblocks")
         setParam(encoder, 0L, src)
-        setParam(encoder, 1L, devVals0)
-        setParam(encoder, 2L, devIdxs0)
+        setParam(encoder, 1L, Output.new(devVals0))
+        setParam(encoder, 2L, Output.new(devIdxs0))
         setParam(encoder, 3L, ncols.toInt())
         setParam(encoder, 4L, 1)
         setParam(encoder, 5L, 1)
@@ -127,7 +128,7 @@ private fun multiBlockSort(
             val pipeline = kernels.loadPipeline(device, Source.MlxSort, partitionName)
             encoder.setComputePipelineState(pipeline)
             encoder.debugGroup("mlx_arg_sort multi_block partition $dtypeStr merge_tiles=$mergeTiles blocks=$nblocks")
-            setParam(encoder, 0L, blockPartitions)
+            setParam(encoder, 0L, Output.new(blockPartitions))
             setParam(encoder, 1L, devValsIn)
             setParam(encoder, 2L, devIdxsIn)
             setParam(encoder, 3L, ncols.toInt())
@@ -199,7 +200,7 @@ private fun blockSort(
     src: BufferOffset,
     dst: Buffer,
 ) {
-    val dtypeStr = mlxDTypeStr(dtype)
+    val dtypeStr = mlxDtypeStr(dtype)
     val name = "carg_block_sort_${dtypeStr}_uint32_bn${bn}_tn$tn"
     val pipeline = kernels.loadPipeline(device, Source.MlxSort, name)
     val encoder: ComputeCommandEncoder = ep.encoder().asRef()
@@ -229,15 +230,15 @@ fun callMlxArgSort(
     dst: Buffer,
 ) {
     val tn = 8L
-    val divCeil = (ncols + tn - 1L) / tn
+    val ceilCols = ncols.divCeil(tn)
     val bn =
         when {
-            divCeil >= 257L && dtype.sizeInBytes() <= 4L -> 512L
-            divCeil >= 129L -> 256L
+            ceilCols >= 257L && dtype.sizeInBytes() <= 4L -> 512L
+            ceilCols >= 129L -> 256L
             else -> 128L
         }
     val nPerBlock = bn * tn
-    val nBlocks = (ncols + nPerBlock - 1L) / nPerBlock
+    val nBlocks = ncols.divCeil(nPerBlock)
     if (nBlocks > 1L) {
         multiBlockSort(
             device,

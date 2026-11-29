@@ -12,6 +12,7 @@ import io.github.kotlinmania.candlemetalkernels.metal.ComputeCommandEncoder
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MTLSize
 import io.github.kotlinmania.candlemetalkernels.setParam
+import io.github.kotlinmania.rustlang.core.num.divCeil
 
 enum class GgmlDType {
     Q4_0,
@@ -31,7 +32,7 @@ enum class GgmlDType {
     BF16,
 }
 
-private fun divide(m: Long, b: Long): Long = if (b > 0L) (m + b - 1L) / b else m
+private fun divide(m: Long, b: Long): Long = if (b > 0L) m.divCeil(b) else m
 
 fun callQuantizedMatmulMvT(
     device: Device,

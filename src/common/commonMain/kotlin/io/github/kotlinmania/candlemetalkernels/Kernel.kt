@@ -9,6 +9,7 @@ import io.github.kotlinmania.candlemetalkernels.metal.Library
 import io.github.kotlinmania.candlemetalkernels.metal.MTLCompileOptions
 import io.github.kotlinmania.candlemetalkernels.metal.MTLMathFloatingPointFunctions
 import io.github.kotlinmania.candlemetalkernels.metal.MTLMathMode
+import io.github.kotlinmania.candlemetalkernels.metal.NativeMutexHandle
 
 sealed class KernelName {
     data class Ref(
@@ -25,9 +26,17 @@ sealed class KernelName {
             is Value -> name
         }
 
-    fun hash(): Int = hashCode()
+    fun hash(): Int = asRef().hashCode()
 
     fun eq(other: KernelName): Boolean = asRef() == other.asRef()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is KernelName) return false
+        return asRef() == other.asRef()
+    }
+
+    override fun hashCode(): Int = asRef().hashCode()
 
     companion object {
         fun from(value: String): KernelName = Value(value)
@@ -38,6 +47,8 @@ internal typealias Libraries = MutableMap<Source, Library>
 internal typealias Pipelines = MutableMap<Pair<KernelName, ConstantValues?>, ComputePipeline>
 
 class Kernels {
+    private val librariesLock: NativeMutexHandle = NativeMutexHandle()
+    private val pipelinesLock: NativeMutexHandle = NativeMutexHandle()
     private val libraries: Libraries = mutableMapOf()
     private val pipelines: Pipelines = mutableMapOf()
 
@@ -61,15 +72,19 @@ class Kernels {
             Source.Sdpa -> SDPA
         }
 
-    fun loadLibrary(device: Device, source: Source): Library {
-        val existing = libraries[source]
-        if (existing != null) return existing
-        val sourceContent = getLibrarySource(source)
-        val compileOptions = getCompileOptions()
-        val lib = device.newLibraryWithSource(sourceContent, compileOptions)
-        libraries[source] = lib
-        return lib
-    }
+    fun loadLibrary(device: Device, source: Source): Library =
+        librariesLock.withLock {
+            val existing = libraries[source]
+            if (existing != null) {
+                existing
+            } else {
+                val sourceContent = getLibrarySource(source)
+                val compileOptions = getCompileOptions()
+                val lib = device.newLibraryWithSource(sourceContent, compileOptions)
+                libraries[source] = lib
+                lib
+            }
+        }
 
     private fun loadFunction(
         device: Device,
@@ -88,12 +103,19 @@ class Kernels {
         constants: ConstantValues? = null,
     ): ComputePipeline {
         val key = Pair(name, constants)
-        val existing = pipelines[key]
-        if (existing != null) return existing
+        val cached = pipelinesLock.withLock { pipelines[key] }
+        if (cached != null) return cached
         val func = loadFunction(device, source, name.asRef(), constants)
         val pipeline = device.newComputePipelineStateWithFunction(func)
-        pipelines[key] = pipeline
-        return pipeline
+        return pipelinesLock.withLock {
+            val raced = pipelines[key]
+            if (raced != null) {
+                raced
+            } else {
+                pipelines[key] = pipeline
+                pipeline
+            }
+        }
     }
 
     fun loadPipelineWithConstants(

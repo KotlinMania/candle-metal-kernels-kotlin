@@ -15,6 +15,8 @@ class FunctionConstantValues {
         values[index] = Pair(value, dtype)
     }
 
+    internal fun entries(): Map<Long, Pair<Any, MTLDataType>> = values
+
     companion object {
         fun new(): FunctionConstantValues = FunctionConstantValues()
 
@@ -47,7 +49,13 @@ sealed class Value {
             is Bool -> MTLDataType.Bool
         }
 
-    fun hash(): Int = hashCode()
+    fun hash(): Int =
+        when (this) {
+            is F32 -> value.toRawBits().hashCode()
+            is USize -> value.hashCode()
+            is U16 -> value.hashCode()
+            is Bool -> value.hashCode()
+        }
 }
 
 data class ConstantValue(
@@ -85,21 +93,29 @@ class ConstantValues(
     }
 }
 
-class Function(
-    val nameVal: String = "",
-    val rawVal: Any? = null,
+class Function internal constructor(
+    val nameVal: String,
+    internal val native: NativeFunctionHandle,
 ) {
     fun asRef(): Function = this
 }
 
-class Library(
-    val rawVal: Any? = null,
+class Library internal constructor(
+    internal val native: NativeLibraryHandle,
     val sourceVal: String = "",
 ) {
     fun getFunction(name: String, constantValues: ConstantValues? = null): Function =
-        Function(name)
+        Function(name, native.getFunction(name, constantValues))
 
     companion object {
-        fun new(raw: Any? = null): Library = Library(raw)
+        fun new(raw: Any? = null): Library =
+            when (raw) {
+                is Library -> raw
+                is NativeLibraryHandle -> Library(raw)
+                else -> {
+                    val dev = Device.systemDefault() ?: Device.new()
+                    dev.newLibraryWithSource("#include <metal_stdlib>\nusing namespace metal;\n")
+                }
+            }
     }
 }
