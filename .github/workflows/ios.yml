@@ -11,26 +11,6 @@ on:
         type: string
         required: false
         default: "build-and-test"
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: "iOS target slice"
-        required: false
-        default: "all"
-        type: choice
-        options:
-          - all
-          - iosArm64
-          - iosSimulatorArm64
-      phase:
-        description: "Execution phase"
-        required: false
-        default: "build-and-test"
-        type: choice
-        options:
-          - build-and-test
-          - build-only
-          - test-only
 
 permissions:
   contents: read

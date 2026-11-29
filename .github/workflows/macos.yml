@@ -11,25 +11,6 @@ on:
         type: string
         required: false
         default: "build-and-test"
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: "macOS target slice"
-        required: false
-        default: "macosArm64"
-        type: choice
-        options:
-          - all
-          - macosArm64
-      phase:
-        description: "Execution phase"
-        required: false
-        default: "build-and-test"
-        type: choice
-        options:
-          - build-and-test
-          - build-only
-          - test-only
 
 permissions:
   contents: read
