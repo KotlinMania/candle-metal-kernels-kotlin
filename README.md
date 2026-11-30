@@ -47,13 +47,11 @@ dependencies {
 
 ### Targets
 
-- macOS arm64
-- Linux x64
-- Windows mingw-x64
-- iOS arm64 / simulator-arm64 (Swift export + XCFramework)
-- JS (browser + Node.js)
-- Wasm-JS (browser + Node.js)
-- Android (API 24+)
+Apple Metal targets (`BUILD_TARGETS.md` Profile 5 — `Metal.framework` is available on macOS, iOS, and tvOS; watchOS omits `Metal.framework`):
+
+- macOS arm64 (`macosArm64` + Swift Export + XCFramework)
+- iOS arm64 / simulator-arm64 (`iosArm64`, `iosSimulatorArm64` + XCFramework)
+- tvOS arm64 / simulator-arm64 (`tvosArm64`, `tvosSimulatorArm64` + XCFramework)
 
 ### Porting guidelines
 
