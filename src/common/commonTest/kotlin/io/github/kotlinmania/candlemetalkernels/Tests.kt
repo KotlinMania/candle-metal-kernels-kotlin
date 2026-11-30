@@ -65,6 +65,7 @@ import io.github.kotlinmania.candlemetalkernels.kernels.shouldUseSplitK
 import io.github.kotlinmania.candlemetalkernels.metal.Buffer
 import io.github.kotlinmania.candlemetalkernels.metal.BufferRange
 import io.github.kotlinmania.candlemetalkernels.metal.Commands
+import io.github.kotlinmania.candlemetalkernels.metal.ConstantValue
 import io.github.kotlinmania.candlemetalkernels.metal.ConstantValues
 import io.github.kotlinmania.candlemetalkernels.metal.Device
 import io.github.kotlinmania.candlemetalkernels.metal.MetalDeviceType
@@ -2211,7 +2212,7 @@ class Tests {
                     batchStrideB = 2048L,
                     batchStrideD = 512L,
                     swizzleLog = 0,
-                    gemmKAliased = 64,
+                    gemmKIterationsAligned = 4,
                     batchNdim = 1,
                 ),
             )
@@ -2223,15 +2224,18 @@ class Tests {
                     b = 1,
                     h = 2,
                     d = 32,
-                    qL = 4,
-                    kL = 4,
+                    ql = 4,
+                    kl = 4,
                     gqaFactor = 1,
                     scale = 0.1767767f,
-                    nQAligned = 4,
-                    nKVAligned = 4,
-                    qLRem = 4,
-                    kLRem = 4,
-                    qLOff = 0,
+                    softcapping = 1.0f,
+                    nq = 1,
+                    nk = 1,
+                    nqAligned = 1,
+                    nkAligned = 1,
+                    qlRem = 4,
+                    klRem = 4,
+                    qlOff = 0,
                     qStrides = listOf(256L, 128L, 32L),
                     kStrides = listOf(256L, 128L, 32L),
                     vStrides = listOf(256L, 128L, 32L),
@@ -2243,8 +2247,15 @@ class Tests {
         val maskBytes = encodeHostDataToBytes(AttnMaskParams(mStrides = listOf(64L, 16L, 4L)))
         assertEquals(24, maskBytes.size)
 
-        val constants = ConstantValues.new(listOf(0L to Value.Bool(true), 1L to Value.U32(8u), 2L to Value.F32(1.5f)))
-        assertEquals(3, constants.entries.size)
+        val constants =
+            ConstantValues.new(
+                listOf(
+                    ConstantValue(0L, Value.Bool(true)),
+                    ConstantValue(1L, Value.USize(8L)),
+                    ConstantValue(2L, Value.F32(1.5f)),
+                ),
+            )
+        assertEquals(3, constants.values.size)
         assertTrue(AFFINE.contains("affine_kernel"))
         assertTrue(SDPA.contains("sdpa_vector"))
         assertNotNull(Device.all())
