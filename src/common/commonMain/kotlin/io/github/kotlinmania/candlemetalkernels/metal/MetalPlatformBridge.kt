@@ -19,6 +19,8 @@ internal expect class NativeDeviceHandle {
 
     fun architectureName(): String
 
+    fun supportsBfloat(): Boolean
+
     fun newBuffer(length: Long, optionsValue: ULong): NativeBufferHandle
 
     fun newBufferWithBytes(bytes: ByteArray, length: Long, optionsValue: ULong): NativeBufferHandle

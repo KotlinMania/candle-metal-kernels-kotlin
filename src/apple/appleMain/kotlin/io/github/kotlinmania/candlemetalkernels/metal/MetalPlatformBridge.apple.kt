@@ -95,6 +95,8 @@ internal actual class NativeDeviceHandle(
         return arch.name
     }
 
+    actual fun supportsBfloat(): Boolean = raw.supportsFamily(MTLGPUFamilyApple6)
+
     actual fun newBuffer(length: Long, optionsValue: ULong): NativeBufferHandle {
         val allocLength = maxOf(length, 1L).toULong()
         val rawBuf =

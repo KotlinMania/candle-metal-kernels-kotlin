@@ -79,6 +79,8 @@ class Device internal constructor(
 
     fun architectureName(): String = native.architectureName()
 
+    internal fun supportsBfloat(): Boolean = native.supportsBfloat()
+
     fun deviceType(): MetalDeviceType =
         when (architectureName().lastOrNull()) {
             'p' -> MetalDeviceType.Phone
