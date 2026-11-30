@@ -44,6 +44,7 @@ import platform.Metal.MTLDispatchType
 import platform.Metal.MTLFenceProtocol
 import platform.Metal.MTLFunctionConstantValues
 import platform.Metal.MTLFunctionProtocol
+import platform.Metal.MTLGPUFamilyApple6
 import platform.Metal.MTLLibraryProtocol
 import platform.Metal.MTLMathFloatingPointFunctionsFast
 import platform.Metal.MTLMathFloatingPointFunctionsPrecise
