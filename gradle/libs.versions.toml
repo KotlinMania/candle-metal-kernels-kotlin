@@ -41,7 +41,5 @@ candlemetalkernels-commonMain = [
   "kotlinx-coroutines-core",
   "collections-immutable",
   "half-kotlin",
-]
-rust-lang-commonMain = [
   "rust-lang-kotlin",
 ]
